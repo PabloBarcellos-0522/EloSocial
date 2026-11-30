@@ -26,7 +26,7 @@ function conteudoPopup(ponto: PontoDoacaoDTO): HTMLElement {
 
   const org = document.createElement("p");
   org.className = "mt-1 text-[11.5px] font-medium text-brand-700";
-  org.textContent = `${ponto.organizacao.nome} · ${ponto.organizacao.verificada ? "verificada" : "em verificação"}`;
+  org.textContent = `${ponto.organizacao?.nome ?? "Organização"} · ${ponto.organizacao?.verificada ? "verificada" : "em verificação"}`;
   raiz.appendChild(org);
 
   const endereco = document.createElement("p");

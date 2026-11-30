@@ -81,7 +81,7 @@ export function Home() {
     return lista.filter(
       (c) =>
         c.titulo.toLowerCase().includes(termo) ||
-        c.organizacao.nome.toLowerCase().includes(termo) ||
+        (c.organizacao?.nome ?? "").toLowerCase().includes(termo) ||
         c.organizacao.cidade.toLowerCase().includes(termo),
     );
   }, [campanhasQuery.data, busca]);
@@ -156,7 +156,7 @@ export function Home() {
                 </div>
                 <div className="p-4">
                   <p className="flex items-center gap-1.5 text-[12px] font-medium text-muted">
-                    <span className="truncate">{destaque.organizacao.nome}</span>
+                    <span className="truncate">{destaque.organizacao?.nome ?? "Organização"}</span>
                     {destaque.organizacao.verificada && (
                       <BadgeCheck className="h-4 w-4 shrink-0 text-brand-600" />
                     )}

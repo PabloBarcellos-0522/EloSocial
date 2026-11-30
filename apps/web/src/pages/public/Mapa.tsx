@@ -54,7 +54,7 @@ export function Mapa() {
           p.nome.toLowerCase().includes(termo) ||
           p.endereco.toLowerCase().includes(termo) ||
           p.cidade.toLowerCase().includes(termo) ||
-          p.organizacao.nome.toLowerCase().includes(termo),
+          (p.organizacao?.nome ?? "").toLowerCase().includes(termo),
       );
     }
 
@@ -258,8 +258,8 @@ export function Mapa() {
                           <div className="min-w-0">
                             <h2 className="truncate text-[14.5px] font-bold text-ink">{ponto.nome}</h2>
                             <p className="mt-0.5 flex items-center gap-1 text-[11.5px] text-muted">
-                              <span className="truncate">{ponto.organizacao.nome}</span>
-                              {ponto.organizacao.verificada && (
+                              <span className="truncate">{ponto.organizacao?.nome ?? "Organização"}</span>
+                              {ponto.organizacao?.verificada && (
                                 <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-brand-600" />
                               )}
                             </p>

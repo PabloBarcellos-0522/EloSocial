@@ -3,8 +3,10 @@ import { z } from "zod";
 import { intencoesFiltroSchema, periodoSchema, type IntencaoDoacaoDTO } from "@elosocial/shared";
 import { db } from "../../store/db";
 import { exigirOrganizacao, sessao } from "../../middlewares/auth";
+import { bloquearSenhaTemporaria } from "../../middlewares/senhaTemporaria";
 import { consulta, validarConsulta } from "../../middlewares/validar";
 import { campanhaDoDono } from "../../servicos/consultas";
+import { listarIntencoesCampanha } from "../../repos/index";
 import { calcularMetricas } from "../../servicos/metricas";
 import { erroNaoEncontrado } from "../../lib/erros";
 
@@ -14,24 +16,24 @@ const periodoQuery = z.object({ periodo: periodoSchema.default("30d") });
 
 metricasRouter.get(
   "/campanhas/:id/metricas",
-  exigirOrganizacao,
+  exigirOrganizacao, bloquearSenhaTemporaria,
   validarConsulta(periodoQuery),
-  (req, res) => {
+  async (req, res) => {
     const { organizacao } = sessao(req);
-    const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+    const campanha = await campanhaDoDono(String(req.params.id), organizacao!.id);
     if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
     const { periodo } = consulta<{ periodo: z.infer<typeof periodoSchema> }>(req);
-    res.json(calcularMetricas(campanha, periodo));
+    res.json(await calcularMetricas(campanha as any, periodo as any));
   },
 );
 
 metricasRouter.get(
   "/campanhas/:id/intencoes",
-  exigirOrganizacao,
+  exigirOrganizacao, bloquearSenhaTemporaria,
   validarConsulta(intencoesFiltroSchema),
-  (req, res) => {
+  async (req, res) => {
     const { organizacao } = sessao(req);
-    const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+    const campanha = await campanhaDoDono(String(req.params.id), organizacao!.id);
     if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
 
     const filtro = consulta<{ pagina: number; limite: number; de?: string; ate?: string }>(req);

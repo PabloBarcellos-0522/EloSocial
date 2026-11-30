@@ -1,8 +1,9 @@
 import { Router } from "express";
 import type { z } from "zod";
 import { geocodificacaoSchema, pontoFiltroSchema, pontoSchema, type PontoInput } from "@elosocial/shared";
-import { db, type PontoEntity } from "../../store/db";
+import { criarPonto, excluirPonto, listarPontos, listarPontosOrg, obterPonto, salvarPonto } from "../../repos/index";
 import { exigirOrganizacao, sessao } from "../../middlewares/auth";
+import { bloquearSenhaTemporaria } from "../../middlewares/senhaTemporaria";
 import { consulta, validarBody, validarConsulta } from "../../middlewares/validar";
 import { pontoDTO } from "../../servicos/apresentacao";
 import { erroNaoEncontrado, erroProibido } from "../../lib/erros";
@@ -12,99 +13,54 @@ export const pontosRouter = Router();
 
 type FiltroPontos = z.infer<typeof pontoFiltroSchema>;
 
-pontosRouter.get("/pontos-doacao", validarConsulta(pontoFiltroSchema), (req, res) => {
+pontosRouter.get("/pontos-doacao", validarConsulta(pontoFiltroSchema), async (req, res) => {
   const filtro = consulta<FiltroPontos>(req);
-  let lista = db.pontos.slice();
-
-  if (filtro.cidade) {
-    const cidade = filtro.cidade.toLowerCase();
-    lista = lista.filter((p) => p.cidade.toLowerCase() === cidade);
-  }
-  if (filtro.uf) {
-    const uf = filtro.uf.toUpperCase();
-    lista = lista.filter((p) => p.uf === uf);
-  }
-  if (filtro.tipo && filtro.tipo.length > 0) {
-    const tipos = new Set(filtro.tipo);
-    lista = lista.filter((p) =>
-      p.itensAceitos.some((item) => {
-        if (tipos.has(item)) return true;
-        if (tipos.has("ROUPAS") && item === "COBERTORES") return true;
-        return false;
-      }),
-    );
-  }
-
-  lista.sort((a, b) => a.nome.localeCompare(b.nome));
-  const dados = lista.map(pontoDTO).filter((p): p is NonNullable<typeof p> => Boolean(p));
+  const lista = await listarPontos({ cidade: filtro.cidade, uf: filtro.uf, tipos: filtro.tipo as any });
+  const dados = (await Promise.all((lista as any[]).map(pontoDTO))).filter((p): p is NonNullable<typeof p> => Boolean(p));
   res.setHeader("Cache-Control", "public, max-age=30");
   res.json(dados);
 });
 
-pontosRouter.get("/pontos-doacao/:id", (req, res) => {
-  const ponto = db.pontos.find((p) => p.id === String(req.params.id));
-  const dto = ponto ? pontoDTO(ponto) : null;
+pontosRouter.get("/pontos-doacao/:id", async (req, res) => {
+  const ponto = await obterPonto(String(req.params.id));
+  const dto = ponto ? await pontoDTO(ponto) : null;
   if (!dto) throw erroNaoEncontrado("Ponto de doação não encontrado.");
   res.json(dto);
 });
 
-pontosRouter.get("/organizacoes/me/pontos-doacao", exigirOrganizacao, (req, res) => {
+pontosRouter.get("/organizacoes/me/pontos-doacao", exigirOrganizacao, bloquearSenhaTemporaria, async (req, res) => {
   const { organizacao } = sessao(req);
-  const dados = db.pontos
-    .filter((p) => p.organizacaoId === organizacao!.id)
-    .map(pontoDTO)
-    .filter((p): p is NonNullable<typeof p> => Boolean(p));
+  const dados = (await Promise.all((await listarPontosOrg(organizacao!.id) as any[]).map(pontoDTO))).filter((p): p is NonNullable<typeof p> => Boolean(p));
   res.json(dados);
 });
 
-pontosRouter.post("/pontos-doacao", exigirOrganizacao, validarBody(pontoSchema), (req, res) => {
+pontosRouter.post("/pontos-doacao", exigirOrganizacao, bloquearSenhaTemporaria, validarBody(pontoSchema), async (req, res) => {
   const { organizacao } = sessao(req);
   const dados = req.body as PontoInput;
-  const ponto: PontoEntity = {
-    id: db.id(),
-    organizacaoId: organizacao!.id,
-    nome: dados.nome,
-    endereco: dados.endereco,
-    cidade: dados.cidade,
-    uf: dados.uf,
-    latitude: dados.latitude,
-    longitude: dados.longitude,
-    itensAceitos: dados.itensAceitos,
-    horario: dados.horario,
-    atualizadoEm: new Date().toISOString(),
-  };
-  db.pontos.push(ponto);
-  res.status(201).json(pontoDTO(ponto));
+  const ponto = await criarPonto({ organizacaoId: organizacao!.id, nome: dados.nome, endereco: dados.endereco, cidade: dados.cidade, uf: dados.uf, latitude: dados.latitude, longitude: dados.longitude, itensAceitos: dados.itensAceitos as any, horario: dados.horario } as any);
+  res.status(201).json(await pontoDTO(ponto));
 });
 
-pontosRouter.patch("/pontos-doacao/:id", exigirOrganizacao, validarBody(pontoSchema), (req, res) => {
+pontosRouter.patch("/pontos-doacao/:id", exigirOrganizacao, bloquearSenhaTemporaria, validarBody(pontoSchema), async (req, res) => {
   const { organizacao } = sessao(req);
-  const ponto = db.pontos.find((p) => p.id === String(req.params.id));
+  const ponto = await obterPonto(String(req.params.id));
   if (!ponto) throw erroNaoEncontrado("Ponto de doação não encontrado.");
-  if (ponto.organizacaoId !== organizacao!.id) throw erroProibido();
+  if ((ponto as any).organizacaoId !== organizacao!.id) throw erroProibido();
   const dados = req.body as PontoInput;
-  ponto.nome = dados.nome;
-  ponto.endereco = dados.endereco;
-  ponto.cidade = dados.cidade;
-  ponto.uf = dados.uf;
-  ponto.latitude = dados.latitude;
-  ponto.longitude = dados.longitude;
-  ponto.itensAceitos = dados.itensAceitos;
-  ponto.horario = dados.horario;
-  ponto.atualizadoEm = new Date().toISOString();
-  res.json(pontoDTO(ponto));
+  const salvo = await salvarPonto((ponto as any).id, { nome: dados.nome, endereco: dados.endereco, cidade: dados.cidade, uf: dados.uf, latitude: dados.latitude, longitude: dados.longitude, itensAceitos: dados.itensAceitos as any, horario: dados.horario });
+  res.json(await pontoDTO(salvo));
 });
 
-pontosRouter.delete("/pontos-doacao/:id", exigirOrganizacao, (req, res) => {
+pontosRouter.delete("/pontos-doacao/:id", exigirOrganizacao, bloquearSenhaTemporaria, async (req, res) => {
   const { organizacao } = sessao(req);
-  const ponto = db.pontos.find((p) => p.id === String(req.params.id));
+  const ponto = await obterPonto(String(req.params.id));
   if (!ponto) throw erroNaoEncontrado("Ponto de doação não encontrado.");
-  if (ponto.organizacaoId !== organizacao!.id) throw erroProibido();
-  db.pontos = db.pontos.filter((p) => p.id !== ponto.id);
+  if ((ponto as any).organizacaoId !== organizacao!.id) throw erroProibido();
+  await excluirPonto((ponto as any).id);
   res.status(204).end();
 });
 
-pontosRouter.get("/geocodificacao", exigirOrganizacao, validarConsulta(geocodificacaoSchema), async (req, res) => {
+pontosRouter.get("/geocodificacao", exigirOrganizacao, bloquearSenhaTemporaria, validarConsulta(geocodificacaoSchema), async (req, res) => {
   const { q } = consulta<{ q: string }>(req);
   try {
     const url = new URL("https://nominatim.openstreetmap.org/search");

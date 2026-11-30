@@ -9,9 +9,10 @@ import {
   saldoSchema,
   type CampanhaInput,
 } from "@elosocial/shared";
-import { db, type CampanhaEntity } from "../../store/db";
-import { exigirOrganizacao } from "../../middlewares/auth";
-import { sessao } from "../../middlewares/auth";
+import { criarCampanhaComLinks, listarCampanhasPorOrg, listarCampanhasPublicas, obterCampanhaDoDono as repoCampanhaDoDono, obterCampanhaPorSlug as repoCampanhaPorSlug, salvarCampanha, slugCampanhaExiste } from "../../repos/index";
+import { db } from "../../store/db";
+import { exigirOrganizacao, sessao } from "../../middlewares/auth";
+import { bloquearSenhaTemporaria } from "../../middlewares/senhaTemporaria";
 import { consulta, validarBody, validarConsulta } from "../../middlewares/validar";
 import {
   campanhaCard,
@@ -53,7 +54,7 @@ function slugUnico(titulo: string): string {
   return slug;
 }
 
-campanhasRouter.get("/campanhas", validarConsulta(campanhaFiltroSchema), (req, res) => {
+campanhasRouter.get("/campanhas", validarConsulta(campanhaFiltroSchema), async (req, res) => {
   const filtro = consulta<FiltroCampanhas>(req);
 
   let lista = db.campanhas.filter((c) => {
@@ -77,10 +78,7 @@ campanhasRouter.get("/campanhas", validarConsulta(campanhaFiltroSchema), (req, r
 
   const total = lista.length;
   const inicio = (filtro.pagina - 1) * filtro.limite;
-  const dados = lista
-    .slice(inicio, inicio + filtro.limite)
-    .map(campanhaCard)
-    .filter((c): c is NonNullable<typeof c> => Boolean(c));
+  const dados = (await Promise.all(lista.slice(inicio, inicio + filtro.limite).map(campanhaCard))).filter((c): c is NonNullable<typeof c> => Boolean(c));
 
   res.setHeader("Cache-Control", "public, max-age=30");
   res.json({
@@ -94,35 +92,32 @@ campanhasRouter.get("/campanhas", validarConsulta(campanhaFiltroSchema), (req, r
   });
 });
 
-campanhasRouter.get("/campanhas/:slug", (req, res) => {
-  const campanha = campanhaPorSlug(String(req.params.slug));
+campanhasRouter.get("/campanhas/:slug", async (req, res) => {
+  const campanha = await repoCampanhaPorSlug(String(req.params.slug));
   if (!campanha || campanha.status === "RASCUNHO") {
     throw erroNaoEncontrado("Campanha não encontrada.");
   }
-  const dto = campanhaPublica(campanha);
+  const dto = await campanhaPublica(campanha);
   if (!dto) throw erroNaoEncontrado("Campanha não encontrada.");
   res.setHeader("Cache-Control", "public, max-age=30");
   res.json(dto);
 });
 
-campanhasRouter.get("/organizacoes/me/campanhas", exigirOrganizacao, (req, res) => {
+campanhasRouter.get("/organizacoes/me/campanhas", exigirOrganizacao, async (req, res) => {
   const { organizacao } = sessao(req);
-  const lista = db.campanhas
-    .filter((c) => c.organizacaoId === organizacao!.id && !c.excluidoEm)
-    .sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))
-    .map(campanhaPainel)
-    .filter((c): c is NonNullable<typeof c> => Boolean(c));
-  res.json(lista);
+  const lista = await listarCampanhasPorOrg(organizacao!.id);
+  const resolvida = (await Promise.all((lista as any[]).map((c) => campanhaPainel(c)))).filter((c): c is NonNullable<typeof c> => Boolean(c));
+  res.json(resolvida);
 });
 
-campanhasRouter.get("/organizacoes/me/campanhas/:id", exigirOrganizacao, (req, res) => {
+campanhasRouter.get("/organizacoes/me/campanhas/:id", exigirOrganizacao, async (req, res) => {
   const { organizacao } = sessao(req);
-  const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+  const campanha = await repoCampanhaDoDono(String(req.params.id), organizacao!.id);
   if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
-  res.json(campanhaDetalhe(campanha));
+  res.json(await campanhaDetalhe(campanha));
 });
 
-campanhasRouter.post("/campanhas", exigirOrganizacao, validarBody(campanhaSchema), (req, res) => {
+campanhasRouter.post("/campanhas", exigirOrganizacao, validarBody(campanhaSchema), async (req, res) => {
   const { organizacao } = sessao(req);
   const dados = req.body as CampanhaInput;
   const hoje = dataHojeSaoPaulo();
@@ -132,47 +127,22 @@ campanhasRouter.post("/campanhas", exigirOrganizacao, validarBody(campanhaSchema
     ]);
   }
 
-  const campanha: CampanhaEntity = {
-    id: db.id(),
-    organizacaoId: organizacao!.id,
-    slug: slugUnico(dados.titulo),
-    titulo: dados.titulo,
-    descricao: dados.descricao,
-    categoria: dados.categoria,
-    meta: money(dados.meta),
-    saldoInformado: "0.00",
-    saldoAtualizadoEm: null,
-    status: "RASCUNHO",
-    imagemUrl: dados.imagemUrl || null,
-    dataInicio: hoje,
-    dataFim: dados.dataFim,
-    motivoSuspensao: null,
-    criadoEm: new Date().toISOString(),
-    atualizadoEm: new Date().toISOString(),
-    excluidoEm: null,
-  };
-  db.campanhas.push(campanha);
-
-  REDES.forEach((rede) => {
-    db.links.push({
-      id: db.id(),
-      campanhaId: campanha.id,
-      redeSocial: rede,
-      codigo: CODIGOS[rede],
-      totalVisitas: 0,
-    });
-  });
-
-  res.status(201).json(campanhaDetalhe(campanha));
+  const slug = slugUnico(dados.titulo);
+  const { campanha } = await criarCampanhaComLinks({
+    organizacaoId: organizacao!.id, slug, titulo: dados.titulo, descricao: dados.descricao, categoria: dados.categoria as any,
+    meta: money(dados.meta), saldoInformado: "0.00", status: "RASCUNHO" as any, imagemUrl: dados.imagemUrl || null,
+    dataInicio: hoje, dataFim: dados.dataFim,
+  } as any, REDES.map((rede) => ({ redeSocial: rede as any, codigo: CODIGOS[rede] })));
+  res.status(201).json(await campanhaDetalhe(campanha));
 });
 
 campanhasRouter.patch(
   "/campanhas/:id",
-  exigirOrganizacao,
+  exigirOrganizacao, bloquearSenhaTemporaria,
   validarBody(campanhaAtualizacaoSchema),
-  (req, res) => {
+  async (req, res) => {
     const { organizacao } = sessao(req);
-    const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+    const campanha = await repoCampanhaDoDono(String(req.params.id), organizacao!.id);
     if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
     if (campanha.status === "SUSPENSA") {
       throw erroProibido("Campanhas suspensas não podem ser editadas.");
@@ -187,13 +157,13 @@ campanhasRouter.patch(
     if (dados.imagemUrl !== undefined) campanha.imagemUrl = dados.imagemUrl || null;
     campanha.atualizadoEm = new Date().toISOString();
 
-    res.json(campanhaDetalhe(campanha));
+    res.json(await campanhaDetalhe(campanha));
   },
 );
 
-campanhasRouter.post("/campanhas/:id/publicar", exigirOrganizacao, (req, res) => {
+campanhasRouter.post("/campanhas/:id/publicar", exigirOrganizacao, async (req, res) => {
   const { organizacao } = sessao(req);
-  const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+  const campanha = await repoCampanhaDoDono(String(req.params.id), organizacao!.id);
   if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
   if (!organizacao!.verificada) {
     throw erroProibido(
@@ -208,27 +178,27 @@ campanhasRouter.post("/campanhas/:id/publicar", exigirOrganizacao, (req, res) =>
   campanha.status = "ATIVA";
   campanha.dataInicio = dataHojeSaoPaulo();
   campanha.atualizadoEm = new Date().toISOString();
-  res.json(campanhaDetalhe(campanha));
+  res.json(await campanhaDetalhe(campanha));
 });
 
-campanhasRouter.post("/campanhas/:id/encerrar", exigirOrganizacao, (req, res) => {
+campanhasRouter.post("/campanhas/:id/encerrar", exigirOrganizacao, async (req, res) => {
   const { organizacao } = sessao(req);
-  const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+  const campanha = await repoCampanhaDoDono(String(req.params.id), organizacao!.id);
   if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
   if (campanha.status === "SUSPENSA") throw erroProibido("Campanhas suspensas não podem ser encerradas.");
   if (campanha.status === "ENCERRADA") throw erroConflito("Esta campanha já está encerrada.");
   campanha.status = "ENCERRADA";
   campanha.atualizadoEm = new Date().toISOString();
-  res.json(campanhaDetalhe(campanha));
+  res.json(await campanhaDetalhe(campanha));
 });
 
 campanhasRouter.patch(
   "/campanhas/:id/saldo",
-  exigirOrganizacao,
+  exigirOrganizacao, bloquearSenhaTemporaria,
   validarBody(saldoSchema),
-  (req, res) => {
+  async (req, res) => {
     const { organizacao } = sessao(req);
-    const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+    const campanha = await repoCampanhaDoDono(String(req.params.id), organizacao!.id);
     if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
     if (campanha.status === "SUSPENSA") {
       throw erroProibido("Campanhas suspensas não podem ter o saldo atualizado.");
@@ -245,9 +215,9 @@ campanhasRouter.patch(
   },
 );
 
-campanhasRouter.delete("/campanhas/:id", exigirOrganizacao, (req, res) => {
+campanhasRouter.delete("/campanhas/:id", exigirOrganizacao, async (req, res) => {
   const { organizacao } = sessao(req);
-  const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+  const campanha = await repoCampanhaDoDono(String(req.params.id), organizacao!.id);
   if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
   if (campanha.status !== "RASCUNHO") {
     throw erroConflito("Apenas campanhas em rascunho podem ser removidas.");
@@ -256,11 +226,11 @@ campanhasRouter.delete("/campanhas/:id", exigirOrganizacao, (req, res) => {
   res.status(204).end();
 });
 
-campanhasRouter.get("/campanhas/:id/links", exigirOrganizacao, (req, res) => {
+campanhasRouter.get("/campanhas/:id/links", exigirOrganizacao, async (req, res) => {
   const { organizacao } = sessao(req);
-  const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+  const campanha = await repoCampanhaDoDono(String(req.params.id), organizacao!.id);
   if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
-  res.json(linksDaCampanha(campanha.id));
+  res.json(await linksDaCampanha(campanha.id));
 });
 
 export { statusEfetivo };

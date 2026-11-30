@@ -239,6 +239,8 @@ export const senhaTrocaSchema = z.object({
   novaSenha: senhaSchema,
 });
 
+export type SenhaTrocaInput = z.infer<typeof senhaTrocaSchema>;
+
 export const usuarioAtualizacaoSchema = z.object({ nome: texto(2, 120) });
 
 export const perfilSchema = z.enum(PERFIS);

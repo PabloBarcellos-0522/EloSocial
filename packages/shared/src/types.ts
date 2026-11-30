@@ -27,6 +27,7 @@ export interface UsuarioDTO {
   nome: string;
   email: string;
   perfil: Perfil;
+  senhaTemporaria?: boolean;
   criadoEm: string;
 }
 
@@ -96,6 +97,7 @@ export interface LinkRastreavelDTO {
 export interface CampanhaPublica extends CampanhaCard {
   saldoAtualizadoEm: string | null;
   dataInicio: string;
+  motivoSuspensao?: string | null;
   atualizacoes: AtualizacaoDTO[];
   links?: LinkRastreavelDTO[];
 }

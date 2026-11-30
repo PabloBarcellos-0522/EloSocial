@@ -20,7 +20,7 @@ import {
   type CampanhaDetalhe,
   type CampanhaInput,
 } from "@elosocial/shared";
-import { ApiError, mensagemDeErro } from "../../lib/api";
+import { ApiError, mensagemDeErro, uploadImagemCloudinary } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { Button, buttonClasses } from "../ui/Button";
 import { Campo, Input, Select, Textarea } from "../ui/Form";
@@ -34,6 +34,16 @@ function dataPadrao(): string {
   return d.toISOString().slice(0, 10);
 }
 
+async function redimensionarImagem(file: File): Promise<File> {
+  if (!file.type.startsWith("image/")) return file;
+  const img = await createImageBitmap(file);
+  const max = 1600; const scale = Math.min(1, max / Math.max(img.width, img.height));
+  const canvas = document.createElement("canvas"); canvas.width = Math.round(img.width*scale); canvas.height = Math.round(img.height*scale);
+  const ctx = canvas.getContext("2d"); if(!ctx) return file; ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  const blob: Blob = await new Promise((resolve)=>canvas.toBlob((b)=>resolve(b||file), "image/jpeg", 0.86));
+  return new File([blob], file.name.replace(/.[^.]+$/, ".jpg"), { type: "image/jpeg" });
+}
+
 export function CampanhaForm({
   modo,
   inicial,
@@ -45,6 +55,7 @@ export function CampanhaForm({
 }) {
   const { organizacao } = useAuth();
   const [erroGeral, setErroGeral] = useState<string | null>(null);
+  const [subindoImagem, setSubindoImagem] = useState(false);
 
   const {
     register,

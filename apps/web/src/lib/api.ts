@@ -80,3 +80,19 @@ export function montarQuery(params: Record<string, string | number | boolean | u
   const texto = busca.toString();
   return texto ? `?${texto}` : "";
 }
+
+
+export async function uploadImagemCloudinary(file: File, tipo: "campanha"|"atualizacao"|"avatar"="campanha") {
+  const assinatura = await api.post<any>("/uploads/assinatura", { tipo });
+  const form = new FormData();
+  form.append("file", file);
+  form.append("api_key", assinatura.apiKey);
+  form.append("timestamp", String(assinatura.timestamp));
+  form.append("folder", assinatura.folder);
+  form.append("signature", assinatura.signature);
+  if (assinatura.uploadPreset) form.append("upload_preset", assinatura.uploadPreset);
+  const resp = await fetch(`https://api.cloudinary.com/v1_1/${assinatura.cloudName}/image/upload`, { method: "POST", body: form });
+  if (!resp.ok) throw new Error("Falha no upload da imagem.");
+  const json = await resp.json();
+  return String(json.secure_url || json.url);
+}

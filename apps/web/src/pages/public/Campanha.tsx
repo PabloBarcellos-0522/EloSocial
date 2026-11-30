@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
+  Ban,
   CalendarDays,
   CheckCircle2,
   Flag,
@@ -187,10 +188,10 @@ export function Campanha() {
                   to={`/organizacoes/${campanha.organizacao.id}`}
                   className="group flex min-w-0 items-center gap-3"
                 >
-                  <Avatar nome={campanha.organizacao.nome} />
+                  <Avatar nome={campanha.organizacao?.nome ?? "Organização"} />
                   <div className="min-w-0">
                     <p className="flex items-center gap-1 text-[14px] font-bold text-ink group-hover:text-brand-700">
-                      <span className="truncate">{campanha.organizacao.nome}</span>
+                      <span className="truncate">{campanha.organizacao?.nome ?? "Organização"}</span>
                       {campanha.organizacao.verificada && (
                         <BadgeCheck className="h-4 w-4 shrink-0 text-brand-600" />
                       )}
@@ -436,16 +437,24 @@ export function Campanha() {
                     )}
                   </div>
 
-                  <Button
-                    variante="acento"
-                    tamanho="lg"
-                    className="mt-3 w-full"
-                    disabled={!valorValido}
-                    onClick={() => setPixAberto(true)}
-                    icone={<QrCode className="h-4 w-4" />}
-                  >
-                    {valorValido ? `Doar ${formatBRL(valor)} com Pix` : "Doar com Pix"}
-                  </Button>
+                  {campanha.status === "SUSPENSA" ? (
+                    <div className="mt-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+                      <p className="flex items-center gap-2 font-bold"><Ban className="h-4 w-4" />Campanha suspensa</p>
+                      <p className="mt-1 text-[13px] leading-relaxed">Esta campanha foi suspensa para análise. A doação via Pix está temporariamente indisponível.</p>
+                      {campanha.motivoSuspensao && <p className="mt-2 text-[12px] text-red-800">Motivo: {campanha.motivoSuspensao}</p>}
+                    </div>
+                  ) : (
+                    <Button
+                      variante="acento"
+                      tamanho="lg"
+                      className="mt-3 w-full"
+                      disabled={!valorValido}
+                      onClick={() => setPixAberto(true)}
+                      icone={<QrCode className="h-4 w-4" />}
+                    >
+                      {valorValido ? `Doar ${formatBRL(valor)} com Pix` : "Doar com Pix"}
+                    </Button>
+                  )}
 
                   <Link
                     to={`/mapa?cidade=${encodeURIComponent(campanha.organizacao.cidade)}`}

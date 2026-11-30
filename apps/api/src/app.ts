@@ -16,6 +16,7 @@ import { pontosRouter } from "./modules/pontos/routes";
 import { denunciasRouter } from "./modules/denuncias/routes";
 import { adminRouter } from "./modules/admin/routes";
 import { healthRouter } from "./modules/health/routes";
+import { uploadsRouter } from "./modules/uploads/routes";
 
 export function criarApp() {
   const app = express();
@@ -64,6 +65,7 @@ export function criarApp() {
   app.use("/api/v1", pontosRouter);
   app.use("/api/v1", denunciasRouter);
   app.use("/api/v1", adminRouter);
+  app.use("/api/v1", uploadsRouter);
 
   app.use(tratamentoErros);
 

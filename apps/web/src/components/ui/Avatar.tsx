@@ -6,7 +6,7 @@ export function Avatar({
   className,
   tamanho = "md",
 }: {
-  nome: string;
+  nome?: string | null;
   className?: string;
   tamanho?: "sm" | "md" | "lg";
 }) {

@@ -40,7 +40,7 @@ export function CampanhaCardItem({
 
         <div className="flex flex-1 flex-col p-5">
           <p className="flex items-center gap-1.5 text-[12px] font-medium text-muted">
-            <span className="truncate">{campanha.organizacao.nome}</span>
+            <span className="truncate">{campanha.organizacao?.nome ?? "Organização"}</span>
             {campanha.organizacao.verificada && (
               <BadgeCheck className="h-4 w-4 shrink-0 text-brand-600" aria-label="Organização verificada" />
             )}

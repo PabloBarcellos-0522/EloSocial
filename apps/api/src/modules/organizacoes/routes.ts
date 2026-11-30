@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { organizacaoFiltroSchema, organizacaoSchema, normalizarChavePix } from "@elosocial/shared";
-import { db, type OrganizacaoEntity } from "../../store/db";
+import { criarOrganizacao, listarCampanhasPorOrg, listarOrganizacoes, obterOrganizacao, salvarOrganizacao } from "../../repos/index";
 import { exigirOrganizacao, exigirPerfil, sessao } from "../../middlewares/auth";
+import { bloquearSenhaTemporaria } from "../../middlewares/senhaTemporaria";
 import { consulta, validarBody, validarConsulta } from "../../middlewares/validar";
 import { conferirSenha } from "../../lib/senha";
 import { erroConflito, erroNaoEncontrado, erroValidacao } from "../../lib/erros";
@@ -16,43 +17,32 @@ type FiltroOrgs = z.infer<typeof organizacaoFiltroSchema>;
 
 organizacoesRouter.post(
   "/organizacoes",
-  exigirPerfil("ORGANIZACAO"),
+  exigirPerfil("ORGANIZACAO"), bloquearSenhaTemporaria,
   validarBody(organizacaoSchema),
-  (req, res) => {
+  async (req, res) => {
     const { usuario } = sessao(req);
     if (req.auth?.organizacao) {
       throw erroConflito("Sua conta já possui uma organização cadastrada.");
     }
     const dados = req.body as OrganizacaoInput;
 
-    const org: OrganizacaoEntity = {
-      id: db.id(),
-      usuarioId: usuario.id,
-      nome: dados.nome,
-      documento: dados.documento.replace(/\D/g, ""),
-      descricao: dados.descricao || null,
-      cidade: dados.cidade,
-      uf: dados.uf,
-      tipoChavePix: dados.tipoChavePix,
-      chavePix: normalizarChavePix(dados.tipoChavePix, dados.chavePix),
-      verificada: false,
-      verificadaEm: null,
-      verificadaPor: null,
-      criadoEm: new Date().toISOString(),
-    };
-    db.organizacoes.push(org);
-    res.status(201).json(orgDTO(org));
+    const org = await criarOrganizacao({
+      usuarioId: usuario.id, nome: dados.nome, documento: dados.documento.replace(/\D/g, ""),
+      descricao: dados.descricao || null, cidade: dados.cidade, uf: dados.uf,
+      tipoChavePix: dados.tipoChavePix as any, chavePix: normalizarChavePix(dados.tipoChavePix, dados.chavePix),
+    } as any);
+    res.status(201).json(await orgDTO(org));
   },
 );
 
-organizacoesRouter.get("/organizacoes/me", exigirOrganizacao, (req, res) => {
+organizacoesRouter.get("/organizacoes/me", exigirOrganizacao, async (req, res) => {
   const { organizacao } = sessao(req);
-  res.json(orgDTO(organizacao!));
+  res.json(await orgDTO(organizacao!));
 });
 
 organizacoesRouter.patch(
   "/organizacoes/me",
-  exigirOrganizacao,
+  exigirOrganizacao, bloquearSenhaTemporaria,
   validarBody(organizacaoSchema),
   async (req, res) => {
     const { organizacao } = sessao(req);
@@ -76,26 +66,20 @@ organizacoesRouter.patch(
       }
     }
 
-    org.nome = dados.nome;
-    org.documento = dados.documento.replace(/\D/g, "");
-    org.descricao = dados.descricao || null;
-    org.cidade = dados.cidade;
-    org.uf = dados.uf;
-    org.tipoChavePix = dados.tipoChavePix;
-    org.chavePix = novaChave;
-
-    res.json(orgDTO(org));
+    const salvo = await salvarOrganizacao(String((org as any).id), { nome: dados.nome, documento: dados.documento.replace(/\D/g, ""), descricao: dados.descricao || null, cidade: dados.cidade, uf: dados.uf, tipoChavePix: dados.tipoChavePix as any, chavePix: novaChave });
+    if (!salvo) throw erroNaoEncontrado("Organização não encontrada.");
+    res.json(await orgDTO(salvo));
   },
 );
 
-organizacoesRouter.get("/organizacoes", validarConsulta(organizacaoFiltroSchema), (req, res) => {
+organizacoesRouter.get("/organizacoes", validarConsulta(organizacaoFiltroSchema), async (req, res) => {
   const filtro = consulta<FiltroOrgs>(req);
   const busca = filtro.q?.toLowerCase();
   const cidade = filtro.cidade?.toLowerCase();
 
-  let lista = db.organizacoes.filter((org) => {
-    if (busca && !org.nome.toLowerCase().includes(busca)) return false;
-    if (cidade && org.cidade.toLowerCase() !== cidade) return false;
+  let lista = (await listarOrganizacoes() as any[]).filter((org) => {
+    if (busca && !String(org.nome).toLowerCase().includes(busca)) return false;
+    if (cidade && String(org.cidade).toLowerCase() !== cidade) return false;
     return true;
   });
 
@@ -106,7 +90,7 @@ organizacoesRouter.get("/organizacoes", validarConsulta(organizacaoFiltroSchema)
 
   const total = lista.length;
   const inicio = (filtro.pagina - 1) * filtro.limite;
-  const dados = lista.slice(inicio, inicio + filtro.limite).map(orgPublica);
+  const dados = await Promise.all(lista.slice(inicio, inicio + filtro.limite).map(orgPublica));
 
   res.json({
     dados,
@@ -119,15 +103,10 @@ organizacoesRouter.get("/organizacoes", validarConsulta(organizacaoFiltroSchema)
   });
 });
 
-organizacoesRouter.get("/organizacoes/:id", (req, res) => {
-  const org = db.organizacoes.find((o) => o.id === String(req.params.id));
+organizacoesRouter.get("/organizacoes/:id", async (req, res) => {
+  const org = await obterOrganizacao(String(req.params.id));
   if (!org) throw erroNaoEncontrado("Organização não encontrada.");
-
-  const campanhas = db.campanhas
-    .filter((c) => c.organizacaoId === org.id && campanhaVisivel(c))
-    .sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))
-    .map(campanhaCard)
-    .filter((c): c is NonNullable<typeof c> => Boolean(c));
-
-  res.json({ ...orgPublica(org), campanhas });
+  const campanhasRaw = (await listarCampanhasPorOrg(String((org as any).id)) as any[]).filter((c) => campanhaVisivel(c));
+  const campanhas = (await Promise.all(campanhasRaw.map(campanhaCard))).filter((c): c is NonNullable<typeof c> => Boolean(c));
+  res.json({ ...(await orgPublica(org)), campanhas });
 });

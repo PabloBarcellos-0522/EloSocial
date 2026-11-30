@@ -22,6 +22,10 @@ export function RequireAuth({ perfis, children }: { perfis?: Perfil[]; children:
     return <Navigate to="/entrar" replace state={{ de: location.pathname + location.search }} />;
   }
 
+  if (usuario.senhaTemporaria) {
+    return <Navigate to="/trocar-senha" replace state={{ de: location.pathname + location.search }} />;
+  }
+
   if (perfis && !perfis.includes(usuario.perfil)) {
     return (
       <div className="shell flex min-h-[60vh] items-center justify-center py-16">

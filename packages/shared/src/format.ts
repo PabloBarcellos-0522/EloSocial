@@ -98,13 +98,13 @@ export function slugify(texto: string): string {
     .slice(0, 80);
 }
 
-export function iniciais(nome: string): string {
-  return nome
+export function iniciais(nome: string | null | undefined): string {
+  return String(nome ?? "")
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() ?? "")
-    .join("");
+    .join("") || "?";
 }
 
 export function primeiroNome(nome: string): string {

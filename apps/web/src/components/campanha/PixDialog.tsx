@@ -28,7 +28,6 @@ export function PixDialog({
       api.post<PixResultDTO>(`/public/campanhas/${slug}/pix`, {
         valor,
         src: src ?? null,
-        repetida: false,
       }),
     enabled: aberto && valor >= 1,
     retry: false,

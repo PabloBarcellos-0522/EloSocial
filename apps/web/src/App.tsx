@@ -12,6 +12,7 @@ import { Termos, Privacidade } from "./pages/public/Legal";
 import { NaoEncontrado } from "./pages/public/NaoEncontrado";
 import { Entrar } from "./pages/auth/Entrar";
 import { Cadastrar } from "./pages/auth/Cadastrar";
+import { TrocarSenha } from "./pages/auth/TrocarSenha";
 import { Painel } from "./pages/painel/Painel";
 import { Campanhas } from "./pages/painel/Campanhas";
 import { CampanhaNova } from "./pages/painel/CampanhaNova";
@@ -40,6 +41,7 @@ export function App() {
 
       <Route path="entrar" element={<Entrar />} />
       <Route path="cadastrar" element={<Cadastrar />} />
+      <Route path="trocar-senha" element={<TrocarSenha />} />
 
       <Route
         path="painel"
