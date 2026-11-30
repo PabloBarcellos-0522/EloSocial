@@ -1,0 +1,266 @@
+import { Router } from "express";
+import type { z } from "zod";
+import {
+  campanhaAtualizacaoSchema,
+  campanhaFiltroSchema,
+  campanhaSchema,
+  dataHojeSaoPaulo,
+  slugify,
+  saldoSchema,
+  type CampanhaInput,
+} from "@elosocial/shared";
+import { db, type CampanhaEntity } from "../../store/db";
+import { exigirOrganizacao } from "../../middlewares/auth";
+import { sessao } from "../../middlewares/auth";
+import { consulta, validarBody, validarConsulta } from "../../middlewares/validar";
+import {
+  campanhaCard,
+  campanhaDetalhe,
+  campanhaPainel,
+  campanhaPublica,
+  campanhaVisivel,
+  linksDaCampanha,
+  statusEfetivo,
+} from "../../servicos/apresentacao";
+import { campanhaDoDono, campanhaPorId, campanhaPorSlug } from "../../servicos/consultas";
+import { erroConflito, erroNaoEncontrado, erroProibido, erroValidacao } from "../../lib/erros";
+import { REDES, type RedeSocial } from "@elosocial/shared";
+
+export const campanhasRouter = Router();
+
+type FiltroCampanhas = z.infer<typeof campanhaFiltroSchema>;
+
+const CODIGOS: Record<RedeSocial, string> = {
+  INSTAGRAM: "ig",
+  WHATSAPP: "wa",
+  FACEBOOK: "fb",
+  TIKTOK: "tt",
+  DIRETO: "dir",
+};
+
+function money(valor: number): string {
+  return Number(valor).toFixed(2);
+}
+
+function slugUnico(titulo: string): string {
+  const base = slugify(titulo) || "campanha";
+  let slug = base;
+  let contador = 2;
+  while (db.campanhas.some((c) => c.slug === slug)) {
+    slug = `${base}-${contador}`;
+    contador += 1;
+  }
+  return slug;
+}
+
+campanhasRouter.get("/campanhas", validarConsulta(campanhaFiltroSchema), (req, res) => {
+  const filtro = consulta<FiltroCampanhas>(req);
+
+  let lista = db.campanhas.filter((c) => {
+    if (!campanhaVisivel(c)) return false;
+    if (filtro.categoria && c.categoria !== filtro.categoria) return false;
+    if (filtro.organizacaoId && c.organizacaoId !== filtro.organizacaoId) return false;
+    return true;
+  });
+
+  if (filtro.ordem === "progresso") {
+    lista.sort((a, b) => {
+      const pa = Number(a.saldoInformado) / Math.max(Number(a.meta), 1);
+      const pb = Number(b.saldoInformado) / Math.max(Number(b.meta), 1);
+      return pb - pa;
+    });
+  } else if (filtro.ordem === "encerrando") {
+    lista.sort((a, b) => a.dataFim.localeCompare(b.dataFim));
+  } else {
+    lista.sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
+  }
+
+  const total = lista.length;
+  const inicio = (filtro.pagina - 1) * filtro.limite;
+  const dados = lista
+    .slice(inicio, inicio + filtro.limite)
+    .map(campanhaCard)
+    .filter((c): c is NonNullable<typeof c> => Boolean(c));
+
+  res.setHeader("Cache-Control", "public, max-age=30");
+  res.json({
+    dados,
+    meta: {
+      pagina: filtro.pagina,
+      limite: filtro.limite,
+      total,
+      totalPaginas: Math.max(1, Math.ceil(total / filtro.limite)),
+    },
+  });
+});
+
+campanhasRouter.get("/campanhas/:slug", (req, res) => {
+  const campanha = campanhaPorSlug(String(req.params.slug));
+  if (!campanha || campanha.status === "RASCUNHO") {
+    throw erroNaoEncontrado("Campanha não encontrada.");
+  }
+  const dto = campanhaPublica(campanha);
+  if (!dto) throw erroNaoEncontrado("Campanha não encontrada.");
+  res.setHeader("Cache-Control", "public, max-age=30");
+  res.json(dto);
+});
+
+campanhasRouter.get("/organizacoes/me/campanhas", exigirOrganizacao, (req, res) => {
+  const { organizacao } = sessao(req);
+  const lista = db.campanhas
+    .filter((c) => c.organizacaoId === organizacao!.id && !c.excluidoEm)
+    .sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))
+    .map(campanhaPainel)
+    .filter((c): c is NonNullable<typeof c> => Boolean(c));
+  res.json(lista);
+});
+
+campanhasRouter.get("/organizacoes/me/campanhas/:id", exigirOrganizacao, (req, res) => {
+  const { organizacao } = sessao(req);
+  const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+  if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
+  res.json(campanhaDetalhe(campanha));
+});
+
+campanhasRouter.post("/campanhas", exigirOrganizacao, validarBody(campanhaSchema), (req, res) => {
+  const { organizacao } = sessao(req);
+  const dados = req.body as CampanhaInput;
+  const hoje = dataHojeSaoPaulo();
+  if (dados.dataFim < hoje) {
+    throw erroValidacao("O prazo final deve ser hoje ou uma data futura.", [
+      { campo: "dataFim", mensagem: "Data no passado." },
+    ]);
+  }
+
+  const campanha: CampanhaEntity = {
+    id: db.id(),
+    organizacaoId: organizacao!.id,
+    slug: slugUnico(dados.titulo),
+    titulo: dados.titulo,
+    descricao: dados.descricao,
+    categoria: dados.categoria,
+    meta: money(dados.meta),
+    saldoInformado: "0.00",
+    saldoAtualizadoEm: null,
+    status: "RASCUNHO",
+    imagemUrl: dados.imagemUrl || null,
+    dataInicio: hoje,
+    dataFim: dados.dataFim,
+    motivoSuspensao: null,
+    criadoEm: new Date().toISOString(),
+    atualizadoEm: new Date().toISOString(),
+    excluidoEm: null,
+  };
+  db.campanhas.push(campanha);
+
+  REDES.forEach((rede) => {
+    db.links.push({
+      id: db.id(),
+      campanhaId: campanha.id,
+      redeSocial: rede,
+      codigo: CODIGOS[rede],
+      totalVisitas: 0,
+    });
+  });
+
+  res.status(201).json(campanhaDetalhe(campanha));
+});
+
+campanhasRouter.patch(
+  "/campanhas/:id",
+  exigirOrganizacao,
+  validarBody(campanhaAtualizacaoSchema),
+  (req, res) => {
+    const { organizacao } = sessao(req);
+    const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+    if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
+    if (campanha.status === "SUSPENSA") {
+      throw erroProibido("Campanhas suspensas não podem ser editadas.");
+    }
+    const dados = req.body as Partial<CampanhaInput>;
+
+    if (dados.titulo !== undefined) campanha.titulo = dados.titulo;
+    if (dados.descricao !== undefined) campanha.descricao = dados.descricao;
+    if (dados.categoria !== undefined) campanha.categoria = dados.categoria;
+    if (dados.meta !== undefined) campanha.meta = money(dados.meta);
+    if (dados.dataFim !== undefined) campanha.dataFim = dados.dataFim;
+    if (dados.imagemUrl !== undefined) campanha.imagemUrl = dados.imagemUrl || null;
+    campanha.atualizadoEm = new Date().toISOString();
+
+    res.json(campanhaDetalhe(campanha));
+  },
+);
+
+campanhasRouter.post("/campanhas/:id/publicar", exigirOrganizacao, (req, res) => {
+  const { organizacao } = sessao(req);
+  const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+  if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
+  if (!organizacao!.verificada) {
+    throw erroProibido(
+      "Sua organização ainda não foi verificada. Peça a verificação para publicar campanhas.",
+    );
+  }
+  if (campanha.status === "ATIVA") throw erroConflito("Esta campanha já está publicada.");
+  if (campanha.status === "SUSPENSA") throw erroProibido("Campanhas suspensas não podem ser publicadas.");
+  if (campanha.dataFim < dataHojeSaoPaulo()) {
+    throw erroConflito("Atualize o prazo final antes de publicar.");
+  }
+  campanha.status = "ATIVA";
+  campanha.dataInicio = dataHojeSaoPaulo();
+  campanha.atualizadoEm = new Date().toISOString();
+  res.json(campanhaDetalhe(campanha));
+});
+
+campanhasRouter.post("/campanhas/:id/encerrar", exigirOrganizacao, (req, res) => {
+  const { organizacao } = sessao(req);
+  const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+  if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
+  if (campanha.status === "SUSPENSA") throw erroProibido("Campanhas suspensas não podem ser encerradas.");
+  if (campanha.status === "ENCERRADA") throw erroConflito("Esta campanha já está encerrada.");
+  campanha.status = "ENCERRADA";
+  campanha.atualizadoEm = new Date().toISOString();
+  res.json(campanhaDetalhe(campanha));
+});
+
+campanhasRouter.patch(
+  "/campanhas/:id/saldo",
+  exigirOrganizacao,
+  validarBody(saldoSchema),
+  (req, res) => {
+    const { organizacao } = sessao(req);
+    const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+    if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
+    if (campanha.status === "SUSPENSA") {
+      throw erroProibido("Campanhas suspensas não podem ter o saldo atualizado.");
+    }
+    const { saldoInformado } = req.body as { saldoInformado: number };
+    campanha.saldoInformado = money(saldoInformado);
+    campanha.saldoAtualizadoEm = new Date().toISOString();
+    campanha.atualizadoEm = new Date().toISOString();
+    res.json({
+      saldoInformado: campanha.saldoInformado,
+      saldoAtualizadoEm: campanha.saldoAtualizadoEm,
+      percentual: Math.round((Number(campanha.saldoInformado) / Number(campanha.meta)) * 1000) / 10,
+    });
+  },
+);
+
+campanhasRouter.delete("/campanhas/:id", exigirOrganizacao, (req, res) => {
+  const { organizacao } = sessao(req);
+  const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+  if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
+  if (campanha.status !== "RASCUNHO") {
+    throw erroConflito("Apenas campanhas em rascunho podem ser removidas.");
+  }
+  campanha.excluidoEm = new Date().toISOString();
+  res.status(204).end();
+});
+
+campanhasRouter.get("/campanhas/:id/links", exigirOrganizacao, (req, res) => {
+  const { organizacao } = sessao(req);
+  const campanha = campanhaDoDono(String(req.params.id), organizacao!.id);
+  if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
+  res.json(linksDaCampanha(campanha.id));
+});
+
+export { statusEfetivo };

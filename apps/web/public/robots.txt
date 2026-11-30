@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /painel
+Disallow: /admin
+Disallow: /entrar
+Disallow: /cadastrar
+
+Sitemap: /sitemap.xml

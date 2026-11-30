@@ -1,0 +1,25 @@
+{
+  "name": "elosocial",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EloSocial - doe direto para quem precisa. Campanhas com Pix, links rastreáveis e mapa de pontos de doação.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c green,cyan \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm run dev --workspace @elosocial/api",
+    "dev:web": "npm run dev --workspace @elosocial/web",
+    "build": "npm run build --workspace @elosocial/web",
+    "typecheck": "npm run typecheck --workspace @elosocial/shared && npm run typecheck --workspace @elosocial/api && npm run typecheck --workspace @elosocial/web",
+    "start": "npm run start --workspace @elosocial/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  }
+}
