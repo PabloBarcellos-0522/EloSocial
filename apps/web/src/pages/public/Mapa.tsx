@@ -38,6 +38,7 @@ export function Mapa() {
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [localizacao, setLocalizacao] = useState<{ latitude: number; longitude: number } | null>(null);
   const [buscandoLocal, setBuscandoLocal] = useState(false);
+  const [abaMobile, setAbaMobile] = useState<"mapa"|"lista">("mapa");
 
   const pontosQuery = useQuery({
     queryKey: ["pontos-doacao"],
@@ -326,7 +327,7 @@ export function Mapa() {
             </div>
           </div>
 
-          <div className="order-1 lg:order-2">
+          <div className={cn("order-1 lg:order-2", abaMobile!=="mapa" && "hidden lg:block")}>
             <div className="sticky top-20 overflow-hidden rounded-3xl border border-line bg-white shadow-soft">
               <div className="h-[360px] sm:h-[440px] lg:h-[calc(100vh-7rem)]">
                 {pontosQuery.isLoading ? (

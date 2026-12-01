@@ -152,6 +152,30 @@ export async function inserirLinks(rows: any[]) {
   const created = rows.map((r: any) => ({ ...r, id: mem.id(), totalVisitas: 0, criadoEm: new Date().toISOString() }));
   mem.links.push(...created as any); return created;
 }
+export async function atualizarLink(id: string, campanhaId: string, dados: any) {
+  if (isPg()) {
+    const [r] = await pg().update(t.linksRastreaveis).set(dados).where(and(eq(t.linksRastreaveis.id, id), eq(t.linksRastreaveis.campanhaId, campanhaId))).returning();
+    return r ?? null;
+  }
+  const l: any = mem.links.find((x: any) => x.id === id && x.campanhaId === campanhaId);
+  if (!l) return null;
+  Object.assign(l, dados);
+  return l;
+}
+export async function excluirLink(id: string, campanhaId: string) {
+  if (isPg()) {
+    const [r] = await pg().delete(t.linksRastreaveis).where(and(eq(t.linksRastreaveis.id, id), eq(t.linksRastreaveis.campanhaId, campanhaId))).returning({ id: t.linksRastreaveis.id });
+    return Boolean(r);
+  }
+  const idx = mem.links.findIndex((x: any) => x.id === id && x.campanhaId === campanhaId);
+  if (idx < 0) return false;
+  mem.links.splice(idx, 1);
+  for (const chave of Array.from(mem.visitasDiarias.keys())) {
+    if (chave.startsWith(`${id}:`)) mem.visitasDiarias.delete(chave);
+  }
+  mem.intencoes = mem.intencoes.filter((i: any) => i.linkId !== id);
+  return true;
+}
 export async function obterLinkPorOrigem(campanhaId: string, codigo: string) {
   if (isPg()) return (await pg().select().from(t.linksRastreaveis).where(and(eq(t.linksRastreaveis.campanhaId, campanhaId), eq(t.linksRastreaveis.codigo, codigo))).limit(1))[0] ?? null;
   return mem.links.find((l) => l.campanhaId === campanhaId && l.codigo === codigo) ?? null;

@@ -5,11 +5,13 @@ import {
   campanhaFiltroSchema,
   campanhaSchema,
   dataHojeSaoPaulo,
+  linkRastreavelSchema,
   slugify,
   saldoSchema,
   type CampanhaInput,
+  type LinkRastreavelInput,
 } from "@elosocial/shared";
-import { criarCampanhaComLinks, listarCampanhasPorOrg, listarCampanhasPublicas, obterCampanhaDoDono as repoCampanhaDoDono, obterCampanhaPorSlug as repoCampanhaPorSlug, salvarCampanha, slugCampanhaExiste } from "../../repos/index";
+import { atualizarLink, criarCampanhaComLinks, excluirLink, inserirLinks, listarCampanhasPorOrg, listarCampanhasPublicas, obterCampanhaDoDono as repoCampanhaDoDono, obterCampanhaPorSlug as repoCampanhaPorSlug, salvarCampanha, slugCampanhaExiste } from "../../repos/index";
 import { db } from "../../store/db";
 import { exigirOrganizacao, sessao } from "../../middlewares/auth";
 import { bloquearSenhaTemporaria } from "../../middlewares/senhaTemporaria";
@@ -230,6 +232,50 @@ campanhasRouter.get("/campanhas/:id/links", exigirOrganizacao, async (req, res) 
   const { organizacao } = sessao(req);
   const campanha = await repoCampanhaDoDono(String(req.params.id), organizacao!.id);
   if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
+  res.json(await linksDaCampanha(campanha.id));
+});
+
+campanhasRouter.post("/campanhas/:id/links", exigirOrganizacao, bloquearSenhaTemporaria, validarBody(linkRastreavelSchema), async (req, res) => {
+  const { organizacao } = sessao(req);
+  const campanha = await repoCampanhaDoDono(String(req.params.id), organizacao!.id);
+  if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
+  if (campanha.status === "SUSPENSA") throw erroProibido("Campanhas suspensas não podem ser alteradas.");
+  const dados = req.body as LinkRastreavelInput;
+  const existentes = await linksDaCampanha(campanha.id);
+  if (existentes.some((l) => l.codigo.toLowerCase() === dados.codigo.toLowerCase())) {
+    throw erroConflito("Já existe um link com esse código nesta campanha.");
+  }
+  await inserirLinks([{ campanhaId: campanha.id, redeSocial: dados.redeSocial, codigo: dados.codigo, rotulo: dados.rotulo }]);
+  res.status(201).json(await linksDaCampanha(campanha.id));
+});
+
+campanhasRouter.patch("/campanhas/:id/links/:linkId", exigirOrganizacao, bloquearSenhaTemporaria, validarBody(linkRastreavelSchema.partial().refine((v) => Object.keys(v).length > 0, "Informe ao menos um campo.")), async (req, res) => {
+  const { organizacao } = sessao(req);
+  const campanha = await repoCampanhaDoDono(String(req.params.id), organizacao!.id);
+  if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
+  if (campanha.status === "SUSPENSA") throw erroProibido("Campanhas suspensas não podem ser alteradas.");
+  const dados = req.body as Partial<LinkRastreavelInput>;
+  if (dados.codigo) {
+    const codigo = dados.codigo;
+    const existentes = await linksDaCampanha(campanha.id);
+    if (existentes.some((l) => l.id !== String(req.params.linkId) && l.codigo.toLowerCase() === codigo.toLowerCase())) {
+      throw erroConflito("Já existe um link com esse código nesta campanha.");
+    }
+  }
+  const atualizado = await atualizarLink(String(req.params.linkId), campanha.id, dados);
+  if (!atualizado) throw erroNaoEncontrado("Link não encontrado.");
+  res.json(await linksDaCampanha(campanha.id));
+});
+
+campanhasRouter.delete("/campanhas/:id/links/:linkId", exigirOrganizacao, bloquearSenhaTemporaria, async (req, res) => {
+  const { organizacao } = sessao(req);
+  const campanha = await repoCampanhaDoDono(String(req.params.id), organizacao!.id);
+  if (!campanha) throw erroNaoEncontrado("Campanha não encontrada.");
+  if (campanha.status === "SUSPENSA") throw erroProibido("Campanhas suspensas não podem ser alteradas.");
+  const existentes = await linksDaCampanha(campanha.id);
+  if (existentes.length <= 1) throw erroConflito("A campanha precisa ter ao menos um link rastreável.");
+  const ok = await excluirLink(String(req.params.linkId), campanha.id);
+  if (!ok) throw erroNaoEncontrado("Link não encontrado.");
   res.json(await linksDaCampanha(campanha.id));
 });
 

@@ -5,6 +5,7 @@ import {
   MOTIVOS_DENUNCIA,
   PERFIS,
   PERIODOS,
+  REDES,
   TIPOS_CHAVE_PIX,
   UF_LIST,
   VALOR_MAXIMO,
@@ -269,6 +270,7 @@ export const paginacaoSchema = z.object({
 export const campanhaFiltroSchema = paginacaoSchema.extend({
   categoria: categoriaSchema.optional(),
   organizacaoId: z.string().uuid().optional(),
+  q: z.string().trim().max(120).optional(),
   ordem: z.enum(["recentes", "progresso", "encerrando"]).default("recentes"),
 });
 
@@ -295,6 +297,18 @@ export const intencoesFiltroSchema = paginacaoSchema.extend({
   ate: z.string().optional(),
 });
 
+export const linkRastreavelSchema = z.object({
+  codigo: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(2, "Código muito curto.")
+    .max(20, "Código muito longo.")
+    .regex(/^[a-z0-9_-]+$/, "Use apenas letras, números, hífen ou sublinhado."),
+  rotulo: texto(2, 40),
+  redeSocial: z.enum(REDES).default("DIRETO"),
+});
+
 export type RegistroInput = z.infer<typeof registroSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type OrganizacaoInput = z.infer<typeof organizacaoSchema>;
@@ -303,3 +317,4 @@ export type AtualizacaoInput = z.infer<typeof atualizacaoSchema>;
 export type PontoInput = z.infer<typeof pontoSchema>;
 export type DenunciaInput = z.infer<typeof denunciaSchema>;
 export type PixInput = z.infer<typeof pixSchema>;
+export type LinkRastreavelInput = z.infer<typeof linkRastreavelSchema>;

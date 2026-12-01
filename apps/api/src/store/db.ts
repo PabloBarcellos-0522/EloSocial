@@ -7,6 +7,7 @@ export interface UsuarioEntity {
   email: string;
   senhaHash: string;
   perfil: Perfil;
+  senhaTemporaria?: boolean;
   ativo: boolean;
   criadoEm: string;
   excluidoEm: string | null;
@@ -53,6 +54,7 @@ export interface LinkEntity {
   campanhaId: string;
   redeSocial: RedeSocial;
   codigo: string;
+  rotulo?: string | null;
   totalVisitas: number;
 }
 

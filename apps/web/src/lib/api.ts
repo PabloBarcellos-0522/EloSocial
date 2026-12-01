@@ -84,6 +84,15 @@ export function montarQuery(params: Record<string, string | number | boolean | u
 
 export async function uploadImagemCloudinary(file: File, tipo: "campanha"|"atualizacao"|"avatar"="campanha") {
   const assinatura = await api.post<any>("/uploads/assinatura", { tipo });
+  if (assinatura.modo === "local") {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("tipo", tipo);
+    const resp = await fetch((import.meta.env.VITE_API_BASE ?? "/api/v1") + "/uploads/local", { method: "POST", body: form, credentials: "include" });
+    if (!resp.ok) throw new Error("Falha no upload da imagem.");
+    const json = await resp.json();
+    return String(json.secure_url || json.url);
+  }
   const form = new FormData();
   form.append("file", file);
   form.append("api_key", assinatura.apiKey);

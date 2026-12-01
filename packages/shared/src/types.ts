@@ -90,6 +90,7 @@ export interface LinkRastreavelDTO {
   id: string;
   redeSocial: RedeSocial;
   codigo: string;
+  rotulo: string;
   url: string;
   totalVisitas: number;
 }

@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
@@ -43,16 +43,26 @@ type Ordem = "recentes" | "progresso" | "encerrando";
 
 export function Home() {
   useTitulo("Doação direta para quem precisa", "Encontre campanhas sociais verificadas no Espírito Santo e doe via Pix direto para a instituição, sem intermediários e sem taxas.");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const categoria = (searchParams.get("categoria") as any) || null;
+  const ordem = (searchParams.get("ordem") as Ordem) || "recentes";
+  const busca = searchParams.get("q") || "";
+  const [pagina, setPagina] = useState(1);
+  const [acumuladas, setAcumuladas] = useState<CampanhaCard[]>([]);
 
-  const [categoria, setCategoria] = useState<string | null>(null);
-  const [ordem, setOrdem] = useState<Ordem>("recentes");
-  const [busca, setBusca] = useState("");
+  function atualizarParams(patch: Record<string, string | null>) {
+    const next = new URLSearchParams(searchParams);
+    Object.entries(patch).forEach(([k, v]) => { if (!v) next.delete(k); else next.set(k, v); });
+    setSearchParams(next);
+    setPagina(1);
+    setAcumuladas([]);
+  }
 
   const campanhasQuery = useQuery({
-    queryKey: ["campanhas", categoria, ordem],
+    queryKey: ["campanhas", categoria, ordem, busca, pagina],
     queryFn: () =>
       api.get<ListaPaginada<CampanhaCard>>(
-        `/campanhas${montarQuery({ categoria: categoria ?? undefined, ordem, limite: 30 })}`,
+        `/campanhas${montarQuery({ categoria: categoria ?? undefined, ordem, q: busca || undefined, pagina, limite: 12 })}`,
       ),
   });
 
@@ -74,19 +84,15 @@ export function Home() {
   const destaque = destaqueQuery.data?.dados[0];
   const estatisticas = statsQuery.data;
 
-  const filtradas = useMemo(() => {
-    const lista = campanhasQuery.data?.dados ?? [];
-    const termo = busca.trim().toLowerCase();
-    if (!termo) return lista;
-    return lista.filter(
-      (c) =>
-        c.titulo.toLowerCase().includes(termo) ||
-        (c.organizacao?.nome ?? "").toLowerCase().includes(termo) ||
-        c.organizacao.cidade.toLowerCase().includes(termo),
-    );
-  }, [campanhasQuery.data, busca]);
+  useEffect(() => {
+    const dados = campanhasQuery.data?.dados ?? [];
+    setAcumuladas((prev) => (pagina === 1 ? dados : [...prev.filter((p) => !dados.some((d) => d.id === p.id)), ...dados]));
+  }, [campanhasQuery.data, pagina]);
 
+  const filtradas = acumuladas;
   const temFiltro = Boolean(categoria || busca);
+  const total = campanhasQuery.data?.meta.total ?? filtradas.length;
+  const temMais = filtradas.length < total;
 
   return (
     <>
@@ -250,13 +256,13 @@ export function Home() {
                   className="field h-10 py-0 pl-9 text-[13px]"
                   placeholder="Buscar campanha ou cidade"
                   value={busca}
-                  onChange={(e) => setBusca(e.target.value)}
+                  onChange={(e) => atualizarParams({ q: e.target.value || null })}
                   aria-label="Buscar campanhas"
                 />
                 {busca && (
                   <button
                     type="button"
-                    onClick={() => setBusca("")}
+                    onClick={() => atualizarParams({ q: null })}
                     className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:bg-canvas"
                     aria-label="Limpar busca"
                   >
@@ -266,7 +272,7 @@ export function Home() {
               </div>
               <select
                 value={ordem}
-                onChange={(e) => setOrdem(e.target.value as Ordem)}
+                onChange={(e) => atualizarParams({ ordem: e.target.value })}
                 className="field h-10 w-auto py-0 pr-8 text-[13px] font-semibold"
                 aria-label="Ordenar campanhas"
               >
@@ -278,13 +284,13 @@ export function Home() {
           </div>
 
           <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-            <Chip ativo={!categoria} onClick={() => setCategoria(null)}>
+            <Chip ativo={!categoria} onClick={() => atualizarParams({ categoria: null })}>
               Todas
             </Chip>
             {CATEGORIAS.map((cat) => {
               const Icone = CATEGORIA_ICONE[cat];
               return (
-                <Chip key={cat} ativo={categoria === cat} onClick={() => setCategoria(cat)}>
+                <Chip key={cat} ativo={categoria === cat} onClick={() => atualizarParams({ categoria: cat })}>
                   <Icone className="h-3.5 w-3.5" />
                   {CATEGORIA_LABEL[cat]}
                 </Chip>
@@ -310,10 +316,7 @@ export function Home() {
                 temFiltro ? (
                   <Button
                     variante="contorno"
-                    onClick={() => {
-                      setCategoria(null);
-                      setBusca("");
-                    }}
+                    onClick={() => atualizarParams({ categoria: null, q: null, ordem: "recentes" })}
                   >
                     Limpar filtros
                   </Button>

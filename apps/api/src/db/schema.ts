@@ -103,11 +103,11 @@ export const linksRastreaveis = pgTable(
     campanhaId: uuid("campanha_id").notNull().references(() => campanhas.id, { onDelete: "cascade" }),
     redeSocial: text("rede_social").notNull(),
     codigo: varchar("codigo", { length: 10 }).notNull(),
+    rotulo: varchar("rotulo", { length: 40 }),
     totalVisitas: bigint("total_visitas", { mode: "number" }).notNull().default(0),
     criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("links_campanha_rede_uq").on(t.campanhaId, t.redeSocial),
     uniqueIndex("links_campanha_codigo_uq").on(t.campanhaId, t.codigo),
     check("links_rede_ck", sql`${t.redeSocial} in ('INSTAGRAM','WHATSAPP','FACEBOOK','TIKTOK','DIRETO')`),
   ],

@@ -27,7 +27,8 @@ publicoRouter.post("/public/campanhas/:slug/pix", limitePix, validarBody(pixSche
   if (!organizacao) throw erroNaoEncontrado("Organização não encontrada.");
 
   const { valor, src, repetida } = req.body as { valor: number; src?: string | null; repetida?: boolean };
-  const link = await obterLinkPorOrigem(String((campanha as any).id), src ?? "direto");
+  let link = await obterLinkPorOrigem(String((campanha as any).id), src ?? "direto");
+  if (!link) link = await obterLinkPorOrigem(String((campanha as any).id), "dir");
   if (!link) throw erroNaoEncontrado("Link de origem inválido.");
 
   const txid = await (async () => {

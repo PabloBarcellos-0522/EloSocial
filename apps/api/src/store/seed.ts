@@ -1,6 +1,8 @@
 import bcrypt from "bcryptjs";
 import {
   dataHojeSaoPaulo,
+  REDE_LABEL,
+  REDES as REDES_SHARED,
   type Categoria,
   type ItemDoacao,
   type RedeSocial,
@@ -62,7 +64,7 @@ interface SeedCampanha {
   redes?: Partial<Record<RedeSocial, { visitas: number; cliques: number }>>;
 }
 
-const REDES: RedeSocial[] = ["INSTAGRAM", "WHATSAPP", "FACEBOOK", "TIKTOK", "DIRETO"];
+const REDES: RedeSocial[] = [...REDES_SHARED];
 const CODIGOS: Record<RedeSocial, string> = {
   INSTAGRAM: "ig",
   WHATSAPP: "wa",
@@ -445,22 +447,24 @@ export function seedDatabase(): void {
 
   const admin: UsuarioEntity = {
     id: db.id(),
-    nome: "Equipe EloSocial",
+    nome: "Admin EloSocial",
     email: "admin@elosocial.com.br",
     senhaHash,
     perfil: "ADMIN",
+    senhaTemporaria: false,
     ativo: true,
-    criadoEm: isoDiasAtras(120),
+    criadoEm: isoDiasAtras(180),
     excluidoEm: null,
   };
   const doador: UsuarioEntity = {
     id: db.id(),
-    nome: "Doador Demonstração",
+    nome: "Ana Souza",
     email: "doador@elosocial.com.br",
     senhaHash,
     perfil: "DOADOR",
+    senhaTemporaria: false,
     ativo: true,
-    criadoEm: isoDiasAtras(60),
+    criadoEm: isoDiasAtras(90),
     excluidoEm: null,
   };
   db.usuarios.push(admin, doador);
@@ -474,6 +478,7 @@ export function seedDatabase(): void {
       email: seedOrg.email,
       senhaHash,
       perfil: "ORGANIZACAO",
+      senhaTemporaria: false,
       ativo: true,
       criadoEm: isoDiasAtras(110 - index * 8),
       excluidoEm: null,
@@ -528,6 +533,7 @@ export function seedDatabase(): void {
         campanhaId: campanha.id,
         redeSocial: rede,
         codigo: CODIGOS[rede],
+        rotulo: REDE_LABEL[rede],
         totalVisitas: 0,
       };
       db.links.push(link);

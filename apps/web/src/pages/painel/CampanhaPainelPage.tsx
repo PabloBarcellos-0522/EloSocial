@@ -83,6 +83,11 @@ export function CampanhaPainelPage() {
   const [erroAtualizacao, setErroAtualizacao] = useState<string | null>(null);
   const [salvandoAtualizacao, setSalvandoAtualizacao] = useState(false);
   const [excluirAtualizacao, setExcluirAtualizacao] = useState<AtualizacaoDTO | null>(null);
+  const [novoLink, setNovoLink] = useState({ rotulo: "", codigo: "" });
+  const [erroLink, setErroLink] = useState<string | null>(null);
+  const [salvandoLink, setSalvandoLink] = useState(false);
+  const [editandoLinkId, setEditandoLinkId] = useState<string | null>(null);
+  const [editLink, setEditLink] = useState({ rotulo: "", codigo: "" });
 
   const campanhaQuery = useQuery({
     queryKey: ["campanha-painel", id],
@@ -198,6 +203,62 @@ export function CampanhaPainelPage() {
       mostrar(mensagemDeErro(e), "erro");
     } finally {
       setSalvandoAtualizacao(false);
+    }
+  }
+
+  function sugerirCodigo(rotulo: string) {
+    return rotulo.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 20);
+  }
+
+  async function adicionarLink() {
+    const rotulo = novoLink.rotulo.trim();
+    const codigo = (novoLink.codigo || sugerirCodigo(rotulo)).trim().toLowerCase();
+    if (rotulo.length < 2) { setErroLink("Informe um nome para o link."); return; }
+    if (!/^[a-z0-9_-]{2,20}$/.test(codigo)) { setErroLink("Código inválido. Use letras, números, hífen ou sublinhado."); return; }
+    setErroLink(null);
+    setSalvandoLink(true);
+    try {
+      await api.post(`/campanhas/${id}/links`, { codigo, rotulo, redeSocial: "DIRETO" });
+      setNovoLink({ rotulo: "", codigo: "" });
+      await recarregar();
+      mostrar("Link criado.", "sucesso");
+    } catch (e) {
+      setErroLink(mensagemDeErro(e));
+    } finally {
+      setSalvandoLink(false);
+    }
+  }
+
+  async function salvarEdicaoLink(linkId: string) {
+    const rotulo = editLink.rotulo.trim();
+    const codigo = editLink.codigo.trim().toLowerCase();
+    if (rotulo.length < 2) { setErroLink("Informe um nome para o link."); return; }
+    if (!/^[a-z0-9_-]{2,20}$/.test(codigo)) { setErroLink("Código inválido."); return; }
+    setErroLink(null);
+    setSalvandoLink(true);
+    try {
+      await api.patch(`/campanhas/${id}/links/${linkId}`, { rotulo, codigo });
+      setEditandoLinkId(null);
+      await recarregar();
+      mostrar("Link atualizado.", "sucesso");
+    } catch (e) {
+      setErroLink(mensagemDeErro(e));
+    } finally {
+      setSalvandoLink(false);
+    }
+  }
+
+  async function removerLink(linkId: string) {
+    if (!window.confirm("Remover este link rastreável?")) return;
+    setSalvandoLink(true);
+    try {
+      await api.delete(`/campanhas/${id}/links/${linkId}`);
+      await recarregar();
+      mostrar("Link removido.", "sucesso");
+    } catch (e) {
+      mostrar(mensagemDeErro(e), "erro");
+    } finally {
+      setSalvandoLink(false);
     }
   }
 
@@ -438,51 +499,61 @@ export function CampanhaPainelPage() {
                 <h2 className="flex items-center gap-1.5 text-[15px] font-bold text-ink">
                   <Link2 className="h-4 w-4 text-brand-600" /> Links rastreáveis
                 </h2>
-                <p className="text-[12px] text-muted">Use o link de cada rede para saber de onde vêm as visitas.</p>
+                <p className="text-[12px] text-muted">Crie links para saber de onde vêm as visitas e cliques no Pix.</p>
               </div>
             </div>
 
             <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
               {campanha.links.map((link) => {
-                const Icone = ICONE_REDE[link.redeSocial];
+                const Icone = ICONE_REDE[link.redeSocial] ?? Globe;
+                const editando = editandoLinkId === link.id;
                 return (
                   <div key={link.id} className="rounded-xl border border-line bg-canvas/50 p-3">
                     <div className="flex items-center justify-between gap-2">
                       <p className="flex items-center gap-1.5 text-[12.5px] font-bold text-ink">
                         <Icone className="h-4 w-4 text-brand-600" />
-                        {REDE_LABEL[link.redeSocial]}
+                        {link.rotulo || REDE_LABEL[link.redeSocial]}
                       </p>
                       <span className="text-[10.5px] font-medium text-muted">{formatNumero(link.totalVisitas)} visitas</span>
                     </div>
-                    <p className="mt-1.5 truncate rounded-lg bg-white px-2 py-1.5 font-mono text-[10.5px] text-muted">
-                      {link.url}
-                    </p>
-                    <div className="mt-2 flex gap-1.5">
-                      <CopyButton
-                        texto={link.url}
-                        rotulo="Copiar"
-                        rotuloCopiado="Copiado"
-                        tamanho="sm"
-                        className="h-8 flex-1 px-2 text-[11px]"
-                      />
-                      <a
-                        href={link.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={buttonClasses("fantasma", "sm", "h-8 px-2")}
-                        aria-label={`Abrir link de ${REDE_LABEL[link.redeSocial]}`}
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    </div>
+                    {editando ? (
+                      <div className="mt-2 space-y-2">
+                        <Input value={editLink.rotulo} maxLength={40} onChange={(e) => setEditLink((v) => ({ ...v, rotulo: e.target.value }))} placeholder="Nome" />
+                        <Input value={editLink.codigo} maxLength={20} onChange={(e) => setEditLink((v) => ({ ...v, codigo: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, "") }))} placeholder="Código" />
+                        <div className="flex gap-1.5">
+                          <Button tamanho="sm" onClick={() => void salvarEdicaoLink(link.id)} carregando={salvandoLink}>Salvar</Button>
+                          <Button tamanho="sm" variante="fantasma" onClick={() => setEditandoLinkId(null)}>Cancelar</Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="mt-1.5 truncate rounded-lg bg-white px-2 py-1.5 font-mono text-[10.5px] text-muted">{link.url}</p>
+                        <div className="mt-2 flex gap-1.5">
+                          <CopyButton texto={link.url} rotulo="Copiar" rotuloCopiado="Copiado" tamanho="sm" className="h-8 flex-1 px-2 text-[11px]" />
+                          <button type="button" onClick={() => { setEditandoLinkId(link.id); setEditLink({ rotulo: link.rotulo || "", codigo: link.codigo }); setErroLink(null); }} className="inline-flex h-8 items-center justify-center rounded-lg border border-line px-2 text-muted hover:bg-canvas hover:text-ink" aria-label={`Editar link ${link.rotulo}`}><Pencil className="h-3.5 w-3.5" /></button>
+                          <a href={link.url} target="_blank" rel="noopener noreferrer" className={buttonClasses("fantasma", "sm", "h-8 px-2")} aria-label={`Abrir link ${link.rotulo}`}><ExternalLink className="h-3.5 w-3.5" /></a>
+                          <button type="button" onClick={() => void removerLink(link.id)} disabled={salvandoLink || campanha.links.length <= 1} className="inline-flex h-8 items-center justify-center rounded-lg border border-line px-2 text-muted hover:bg-danger-soft hover:text-danger disabled:opacity-40" aria-label={`Remover link ${link.rotulo}`}><Trash2 className="h-3.5 w-3.5" /></button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 );
               })}
             </div>
 
+            <div className="mt-4 rounded-xl border border-line bg-canvas/40 p-3.5">
+              <p className="mb-2 flex items-center gap-1.5 text-[12.5px] font-bold text-ink"><Plus className="h-3.5 w-3.5" /> Novo link</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Input placeholder="Nome (ex.: Bio Instagram)" value={novoLink.rotulo} maxLength={40} onChange={(e) => { const rotulo = e.target.value; setNovoLink((v) => ({ ...v, rotulo, codigo: v.codigo || sugerirCodigo(rotulo) })); }} />
+                <Input placeholder="Código (ex.: bio-ig)" value={novoLink.codigo} maxLength={20} onChange={(e) => setNovoLink((v) => ({ ...v, codigo: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, "") }))} />
+              </div>
+              {erroLink && <p className="mt-2 text-[12px] font-medium text-danger">{erroLink}</p>}
+              <Button tamanho="sm" className="mt-2" onClick={() => void adicionarLink()} carregando={salvandoLink} icone={<Plus className="h-3.5 w-3.5" />}>Adicionar link</Button>
+            </div>
+
             <div className="mt-3 flex items-start gap-2 rounded-lg bg-canvas p-2.5 text-[11px] leading-relaxed text-muted">
               <Copy className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              As métricas são agregadas por rede. Nenhum dado pessoal de doador é coletado.
+              As métricas são agregadas por link/rede. Nenhum dado pessoal de doador é coletado.
             </div>
           </section>
 

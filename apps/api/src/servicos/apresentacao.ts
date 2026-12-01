@@ -46,6 +46,7 @@ export function usuarioDTO(usuario: UsuarioAny): UsuarioDTO {
     nome: usuario.nome,
     email: usuario.email,
     perfil: usuario.perfil as UsuarioDTO["perfil"],
+    senhaTemporaria: Boolean((usuario as any).senhaTemporaria),
     criadoEm: asIso(usuario.criadoEm),
   };
 }
@@ -107,6 +108,7 @@ export async function linkDTO(link: LinkAny): Promise<LinkRastreavelDTO> {
     id: link.id,
     redeSocial: link.redeSocial as RedeSocial,
     codigo: link.codigo,
+    rotulo: String((link as any).rotulo ?? "") || String(link.redeSocial),
     url: `${base}/c/${slug}${sufixo}`,
     totalVisitas: Number(link.totalVisitas ?? 0),
   };
@@ -173,6 +175,7 @@ export async function campanhaPublica(campanha: CampanhaAny): Promise<CampanhaPu
     ...base,
     saldoAtualizadoEm: asIsoOrNull(campanha.saldoAtualizadoEm),
     dataInicio: String(campanha.dataInicio),
+    motivoSuspensao: (campanha as any).motivoSuspensao ?? null,
     atualizacoes: await atualizacoesDaCampanha(campanha.id),
   };
 }

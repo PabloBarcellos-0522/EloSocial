@@ -16,6 +16,7 @@ import { pontosRouter } from "./modules/pontos/routes";
 import { denunciasRouter } from "./modules/denuncias/routes";
 import { adminRouter } from "./modules/admin/routes";
 import { healthRouter } from "./modules/health/routes";
+import path from "node:path";
 import { uploadsRouter } from "./modules/uploads/routes";
 
 export function criarApp() {

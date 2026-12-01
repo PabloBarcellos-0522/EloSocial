@@ -246,7 +246,7 @@ export function AdminOrganizacoes() {
       >
         {senha ? (
           <div>
-            <p className="text-[13px] leading-relaxed text-muted">{senha.aviso}</p>
+            <p className="text-[13px] leading-relaxed text-muted">{senha.aviso} Troca obrigatória no próximo acesso.</p>
             <div className="mt-3 rounded-xl border border-brand-200 bg-brand-50 p-3">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-brand-800">Senha temporária</p>
               <p className="mt-1 select-all font-mono text-[18px] font-bold tracking-wider text-brand-900">
